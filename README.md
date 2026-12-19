@@ -6,6 +6,11 @@
 
 ThreeJSASCIINewYearCountdown is a single-page WebGL piece. It counts down to the next 1 January at midnight in the viewer's own time zone. The days, hours, minutes and seconds are big block digits over a night skyline. In the last ten seconds each number pops, and at zero the screen flashes "HAPPY NEW YEAR" with the new year and a confetti burst. Then it starts counting to the following year. Every pixel on screen is a letter from a 17-step ASCII ramp.
 
+## Screenshots
+
+![ThreeJSASCIINewYearCountdown screenshot 1](screenshots/screenshot-1.jpg)
+![ThreeJSASCIINewYearCountdown screenshot 2](screenshots/screenshot-2.jpg)
+
 ## Overview
 
 The sky, the skyline and the digits are rendered into a small off-screen image, and a full-screen shader then picks a letter for each character cell by its brightness and draws it in the cell's colour. The countdown and confetti simulation is plain JavaScript, shared with the terminal twin, [PythonASCIINewYearCountdownTerminal](https://github.com/SUDARSHANCHAUDHARI/PythonASCIINewYearCountdownTerminal). There is no model, no texture file, no npm install and no build step.
@@ -16,6 +21,7 @@ The sky, the skyline and the digits are rendered into a small off-screen image, 
 - Big block digits for days, hours, minutes and seconds over a starry night skyline with lit windows.
 - The last ten seconds count down one big number at a time.
 - At zero: "HAPPY NEW YEAR" with the new year and a confetti burst.
+- A status line with the time left in plain text.
 - URL option `?t=15` starts 15 seconds before midnight, to preview the finale any day.
 - Keyboard shortcuts: `T` jump to 15 seconds before midnight, `Space` pause, `S` screenshot.
 - A plain message instead of a blank screen when WebGL is not available.
