@@ -182,15 +182,14 @@ function drawText(g, str, cx, cy, maxW, maxH, scale, color) {
 
 // ---------- clock: real local time plus an offset (?t=15, T key, pause) ----------
 const params = new URLSearchParams(location.search);
-let offset = 0;
+let offset = 0, paused = false, pausedAt = 0;
 function jumpBeforeMidnight(sec) {
-  const now = Date.now();
+  const now = paused ? pausedAt : Date.now();
   const y = new Date(now + offset).getFullYear();
   offset = new Date(y + 1, 0, 1).getTime() - sec * 1000 - now;
 }
 const tParam = Number(params.get('t'));
 if (Number.isFinite(tParam) && tParam > 0) jumpBeforeMidnight(tParam);
-let paused = false, pausedAt = 0;
 
 // ---------- renderer + ASCII pass ----------
 const RAMP = ' .,:-~=+*vxo%#&W@';
