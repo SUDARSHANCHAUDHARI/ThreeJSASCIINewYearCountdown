@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII New Year Countdown</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
+<style>
+:root {
+  --bg: #04060e;
+  --hud: #7d8299;
+  --gold: #ffc337;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+[hidden] { display: none !important; }
+body { font-family: var(--font-data); color: var(--hud); }
+canvas { display: block; width: 100vw; height: 100vh; }
+.hud { position: fixed; font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre; }
+#hud-bl { left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+#hud-tr { right: 12px; top: 10px; color: var(--gold); text-align: right; }
+.nogl { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #e8ebf5; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="ASCII New Year countdown" role="img"></canvas>
+<div class="hud" id="hud-bl"></div>
+<div class="hud" id="hud-tr">T last 15 s · Space pause · S screenshot</div>
+<div class="nogl" id="nogl" hidden>This piece needs WebGL, which this browser has turned off or does not support.</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// SIM-START: shared with PythonASCIINewYearCountdownTerminal (same seed, same layout, same timing).
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const SEED = 2027;
+const CELEBRATE_MS = 60000;
+const GRAVITY = 0.35;            // fraction of the screen height per second squared
+const FONT = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  ':': ['00000', '00100', '00100', '00000', '00100', '00100', '00000'],
+  'H': ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  'A': ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  'P': ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  'Y': ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  'N': ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  'E': ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  'W': ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
+  'R': ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+};
+const CONFETTI_COLORS = [[255, 80, 90], [255, 200, 60], [80, 200, 255], [150, 255, 120], [230, 120, 255]];
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Where we are in the year: counting down, the last ten seconds, or the first minute of the new year.
+function phase(nowMs) {
+  const y = new Date(nowMs).getFullYear();
+  const start = new Date(y, 0, 1).getTime();
+  if (nowMs - start < CELEBRATE_MS) return { mode: 'party', year: y, since: (nowMs - start) / 1000 };
+  const target = new Date(y + 1, 0, 1).getTime();
+  const r = target - nowMs;
+  const left = Math.ceil(r / 1000);
+  return { mode: left <= 10 ? 'final' : 'count', year: y + 1, left, pop: (r % 1000) / 1000 };
+}
+function countText(left) {
+  const d = Math.floor(left / 86400), h = Math.floor(left / 3600) % 24, m = Math.floor(left / 60) % 60, s = left % 60;
+  return (d > 0 ? d + ':' : '') + pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+}
+function makeCity() {
+  const r = mulberry32(SEED);
+  const stars = [];
+  for (let i = 0; i < 260; i++) stars.push({ x: r(), y: r() * 0.68, ph: r() * 6.283, sp: 0.6 + r() * 2.2, b: 0.4 + r() * 0.6 });
+  const buildings = [];
+  for (let x = -0.01; x < 1;) {
+    const w = 0.035 + r() * 0.07, h = 0.1 + r() * 0.24;
+    const wins = [];
+    for (let wy = 0.02; wy < h - 0.02; wy += 0.035) {
+      for (let wx = 0.008; wx < w - 0.012; wx += 0.016) if (r() < 0.45) wins.push({ x: wx, y: wy, ph: r() * 6.283, sp: 0.05 + r() * 0.2 });
+    }
+    buildings.push({ x, w, h, wins });
+    x += w + r() * 0.01;
+  }
+  return { stars, buildings };
+}
+function spawnConfetti(list, seedOffset) {
+  const r = mulberry32(SEED + seedOffset);
+  for (let i = 0; i < 240; i++) {
+    const left = i % 2 === 0;
+    const ang = (left ? -1.15 : -1.99) + (r() - 0.5) * 0.7;
+    const sp = 0.9 + r() * 0.7;
+    list.push({
+      x: left ? 0.03 : 0.97, y: 0.98, vx: Math.cos(ang) * sp * 0.6, vy: Math.sin(ang) * sp,
+      c: CONFETTI_COLORS[Math.floor(r() * CONFETTI_COLORS.length)], ph: r() * 6.283, life: 5 + r() * 3,
+    });
+  }
+}
+function stepConfetti(list, dt) {
+  for (const p of list) {
+    p.vy += GRAVITY * dt;
+    p.vx *= 1 - 0.8 * dt; p.vy *= 1 - 0.8 * dt;
+    p.x += (p.vx + Math.sin(p.ph) * 0.03) * dt; p.y += p.vy * dt;
+    p.ph += 6 * dt; p.life -= dt;
+  }
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].life <= 0 || list[i].y > 1.05) list.splice(i, 1);
+}
+// Draws one frame through g.rect(x, y, w, h, [r, g, b]) on a W x H surface of square pixels.
+function drawScene(g, W, H, city, ph, t, confetti) {
+  const horizon = H * 0.72;
+  for (let y = 0; y < H; y += 2) {
+    const k = Math.min(1, y / horizon);
+    g.rect(0, y, W, 2, [3 + 7 * k, 4 + 4 * k, 14 + 12 * k]);
+  }
+  for (const s of city.stars) {
+    const b = s.b * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph)));
+    const v = Math.round(200 * b);
+    g.rect(Math.floor(s.x * W), Math.floor(s.y * H), 1, 1, [v, v, Math.min(255, v + 30)]);
+  }
+  for (const bd of city.buildings) {
+    const bx = bd.x * W, bw = bd.w * W, bh = bd.h * H, by = H - bh;
+    g.rect(bx, by, bw, bh, [5, 6, 11]);
+    for (const w of bd.wins) {
+      if (Math.sin(t * w.sp + w.ph) < -0.6) continue;
+      g.rect(bx + w.x * W, by + w.y * H, Math.max(1, 0.006 * W), Math.max(1, 0.012 * H), [150, 110, 50]);
+    }
+  }
+  if (ph.mode === 'count') {
+    drawText(g, countText(ph.left), W / 2, H * 0.36, W * 0.8, H * 0.3, 1, [255, 195, 55]);
+    drawText(g, String(ph.year), W / 2, H * 0.6, W * 0.3, H * 0.1, 1, [200, 205, 230]);
+  } else if (ph.mode === 'final') {
+    const pop = 1 + 0.35 * ph.pop * ph.pop * ph.pop;
+    const heat = 0.5 + 0.5 * ph.pop;
+    drawText(g, String(ph.left), W / 2, H * 0.4, W * 0.5, H * 0.55, pop, [255, 160 + 95 * heat, 60 + 195 * heat]);
+  } else {
+    const hue = Math.floor(t * 2) % CONFETTI_COLORS.length;
+    drawText(g, 'HAPPY', W / 2, H * 0.2, W * 0.6, H * 0.2, 1, CONFETTI_COLORS[hue]);
+    drawText(g, 'NEW YEAR', W / 2, H * 0.42, W * 0.85, H * 0.2, 1, CONFETTI_COLORS[(hue + 2) % CONFETTI_COLORS.length]);
+    drawText(g, String(ph.year), W / 2, H * 0.64, W * 0.5, H * 0.2, 1, [255, 215, 90]);
+  }
+  for (const p of confetti) {
+    const fade = Math.min(1, p.life);
+    const w = Math.max(1, W * 0.006 * Math.abs(Math.sin(p.ph)));
+    g.rect(p.x * W, p.y * H, w, Math.max(1, W * 0.006), p.c.map((c) => c * fade));
+  }
+}
+// Text in the 5x7 block font, centred at (cx, cy), as large as fits in maxW x maxH, times scale.
+function drawText(g, str, cx, cy, maxW, maxH, scale, color) {
+  const cols = str.length * 6 - 1;
+  const px = Math.max(1, Math.min(maxW / cols, maxH / 7)) * scale;
+  const x0 = cx - (cols * px) / 2, y0 = cy - (7 * px) / 2;
+  for (let i = 0; i < str.length; i++) {
+    const rows = FONT[str[i]] || FONT[' '];
+    for (let ry = 0; ry < 7; ry++) {
+      for (let rx = 0; rx < 5; rx++) {
+        if (rows[ry][rx] === '1') g.rect(x0 + (i * 6 + rx) * px, y0 + ry * px, px, px, color);
+      }
+    }
+  }
+}
+// SIM-END
+
+// ---------- clock: real local time plus an offset (?t=15, T key, pause) ----------
+const params = new URLSearchParams(location.search);
+let offset = 0;
+function jumpBeforeMidnight(sec) {
+  const now = Date.now();
+  const y = new Date(now + offset).getFullYear();
+  offset = new Date(y + 1, 0, 1).getTime() - sec * 1000 - now;
+}
+const tParam = Number(params.get('t'));
+if (Number.isFinite(tParam) && tParam > 0) jumpBeforeMidnight(tParam);
+let paused = false, pausedAt = 0;
+
+// ---------- renderer + ASCII pass ----------
+const RAMP = ' .,:-~=+*vxo%#&W@';
+const CELL = 6;
+THREE.ColorManagement.enabled = false;
+const BG = new THREE.Color(0x04060e);
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+
+const sceneCanvas = document.createElement('canvas');
+const sctx = sceneCanvas.getContext('2d');
+const sceneTex = new THREE.CanvasTexture(sceneCanvas);
+sceneTex.colorSpace = THREE.NoColorSpace;
+sceneTex.minFilter = sceneTex.magFilter = THREE.LinearFilter;
+sceneTex.generateMipmaps = false;
+
+const uniforms = {
+  uScene: { value: sceneTex }, uAtlas: { value: null }, uGrid: { value: new THREE.Vector2() },
+  uCell: { value: new THREE.Vector2() }, uCount: { value: RAMP.length }, uBg: { value: BG },
+};
+const asciiMat = new THREE.ShaderMaterial({
+  uniforms,
+  vertexShader: `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D uScene, uAtlas; uniform vec2 uGrid, uCell; uniform float uCount; uniform vec3 uBg;
+    void main(){
+      vec2 cell = floor(gl_FragCoord.xy / uCell);
+      vec3 c = texture2D(uScene, (cell + 0.5) / uGrid).rgb;
+      float lum = max(max(c.r, c.g), c.b);
+      float idx = floor(clamp(pow(lum, 0.75) * 1.1, 0.0, 0.999) * uCount);
+      vec2 local = fract(gl_FragCoord.xy / uCell);
+      float g = texture2D(uAtlas, vec2((idx + local.x) / uCount, local.y)).a;
+      vec3 col = c / max(lum, 1e-3) * (0.45 + 0.75 * lum);
+      gl_FragColor = vec4(mix(uBg, col, g), 1.0);
+    }`,
+  depthTest: false, depthWrite: false,
+});
+const asciiScene = new THREE.Scene();
+asciiScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), asciiMat));
+const screenCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+function buildAtlas(cw, ch) {
+  const cv = document.createElement('canvas');
+  cv.width = cw * RAMP.length; cv.height = ch;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.round(ch * 0.82)}px Menlo, Consolas, "DejaVu Sans Mono", monospace`;
+  [...RAMP].forEach((s, i) => ctx.fillText(s, i * cw + cw / 2, ch / 2 + 1));
+  const tex = new THREE.CanvasTexture(cv);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+const city = makeCity();
+let W = 1, H = 1;
+const g = {
+  rect(x, y, w, h, c) {
+    sctx.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    sctx.fillRect(x, y, w, h);
+  },
+};
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  const cw = Math.round(CELL * dpr), ch = Math.round(CELL * 1.75 * dpr);
+  const cols = Math.ceil((w * dpr) / cw), rows = Math.ceil((h * dpr) / ch);
+  // 2 pixels per cell across and 3.5 down, so a scene pixel is square on screen.
+  W = cols * 2; H = Math.round(rows * 3.5);
+  sceneCanvas.width = W; sceneCanvas.height = H;
+  sceneTex.dispose();
+  if (uniforms.uAtlas.value) uniforms.uAtlas.value.dispose();
+  uniforms.uAtlas.value = buildAtlas(cw, ch);
+  uniforms.uGrid.value.set(cols, rows);
+  uniforms.uCell.value.set(cw, ch);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- loop ----------
+const confetti = [];
+const hud = document.getElementById('hud-bl');
+let lastMode = '', lastT = performance.now() / 1000, bursts = 0;
+function clockNow() { return (paused ? pausedAt : Date.now()) + offset; }
+function frame() {
+  const t = performance.now() / 1000;
+  const dt = Math.min(0.05, t - lastT);
+  lastT = t;
+  const ph = phase(clockNow());
+  if (ph.mode === 'party' && lastMode !== 'party') spawnConfetti(confetti, ++bursts);
+  lastMode = ph.mode;
+  if (!paused) stepConfetti(confetti, dt);
+  drawScene(g, W, H, city, ph, paused ? pausedAt / 1000 : t, confetti);
+  sceneTex.needsUpdate = true;
+  renderer.render(asciiScene, screenCam);
+  hud.textContent = ph.mode === 'party'
+    ? `Happy New Year ${ph.year}! Counting to ${ph.year + 1} again in ${Math.ceil(60 - ph.since)} s`
+    : `${countText(ph.left)} to ${ph.year} · local time${paused ? ' · paused' : ''}`;
+}
+renderer.setAnimationLoop(frame);
+
+function screenshot() {
+  frame();
+  const a = document.createElement('a');
+  a.download = `new-year-countdown-${Date.now()}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 't' || e.key === 'T') { jumpBeforeMidnight(15); confetti.length = 0; }
+  else if (e.key === ' ') {
+    e.preventDefault();
+    if (paused) { offset -= Date.now() - pausedAt; paused = false; } else { pausedAt = Date.now(); paused = true; }
+  } else if (e.key === 's' || e.key === 'S') screenshot();
+});
+</script>
+</body>
+</html>
