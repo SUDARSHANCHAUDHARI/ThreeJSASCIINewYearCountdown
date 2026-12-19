@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ASCII New Year Countdown</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2304060e'/%3E%3Ctext x='8' y='12.5' font-size='13' font-weight='bold' text-anchor='middle' fill='%23ffc337' font-family='monospace'%3E@%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
@@ -34,7 +35,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
 </script>
-<script type="module">
+<script type="module" onerror="var n=document.getElementById('nogl');n.textContent='Could not load three.js. Check your internet connection and reload.';n.hidden=false">
 import * as THREE from 'three';
 
 // SIM-START: shared with PythonASCIINewYearCountdownTerminal (same seed, same layout, same timing).
@@ -146,8 +147,16 @@ function drawScene(g, W, H, city, ph, t, confetti) {
     }
   }
   if (ph.mode === 'count') {
-    drawText(g, countText(ph.left), W / 2, H * 0.36, W * 0.8, H * 0.3, 1, [255, 195, 55]);
-    drawText(g, String(ph.year), W / 2, H * 0.6, W * 0.3, H * 0.1, 1, [200, 205, 230]);
+    const parts = countText(ph.left).split(':');
+    if (W < H && parts.length === 4) {
+      // Portrait screen with days showing: two rows (days:hours over minutes:seconds) so the digits stay big.
+      drawText(g, parts.slice(0, 2).join(':'), W / 2, H * 0.3, W * 0.8, H * 0.14, 1, [255, 195, 55]);
+      drawText(g, parts.slice(2).join(':'), W / 2, H * 0.42, W * 0.8, H * 0.14, 1, [255, 195, 55]);
+      drawText(g, String(ph.year), W / 2, H * 0.58, W * 0.3, H * 0.1, 1, [200, 205, 230]);
+    } else {
+      drawText(g, parts.join(':'), W / 2, H * 0.36, W * 0.8, H * 0.3, 1, [255, 195, 55]);
+      drawText(g, String(ph.year), W / 2, H * 0.6, W * 0.3, H * 0.1, 1, [200, 205, 230]);
+    }
   } else if (ph.mode === 'final') {
     const pop = 1 + 0.35 * ph.pop * ph.pop * ph.pop;
     const heat = 0.5 + 0.5 * ph.pop;
@@ -189,7 +198,7 @@ function jumpBeforeMidnight(sec) {
   offset = new Date(y + 1, 0, 1).getTime() - sec * 1000 - now;
 }
 const tParam = Number(params.get('t'));
-if (Number.isFinite(tParam) && tParam > 0) jumpBeforeMidnight(tParam);
+if (Number.isFinite(tParam) && tParam > 0) jumpBeforeMidnight(Math.min(tParam, 366 * 86400));
 
 // ---------- renderer + ASCII pass ----------
 const RAMP = ' .,:-~=+*vxo%#&W@';
@@ -197,13 +206,11 @@ const CELL = 6;
 THREE.ColorManagement.enabled = false;
 const BG = new THREE.Color(0x04060e);
 const canvas = document.getElementById('c');
-let renderer;
-try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-} catch (err) {
+if (!document.createElement('canvas').getContext('webgl2')) {
   document.getElementById('nogl').hidden = false;
-  throw err;
+  await new Promise(() => {}); // nothing to draw without WebGL 2: stop here, no error in the console
 }
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
 const sceneCanvas = document.createElement('canvas');
@@ -308,6 +315,7 @@ function screenshot() {
   a.click();
 }
 window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return; // key repeat and browser shortcuts (Cmd+T, Ctrl+S) are not ours
   if (e.key === 't' || e.key === 'T') { jumpBeforeMidnight(15); confetti.length = 0; }
   else if (e.key === ' ') {
     e.preventDefault();

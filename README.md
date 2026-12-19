@@ -22,9 +22,10 @@ The sky, the skyline and the digits are rendered into a small off-screen image, 
 - The last ten seconds count down one big number at a time.
 - At zero: "HAPPY NEW YEAR" with the new year and a confetti burst.
 - A status line with the time left in plain text.
-- URL option `?t=15` starts 15 seconds before midnight, to preview the finale any day.
-- Keyboard shortcuts: `T` jump to 15 seconds before midnight, `Space` pause, `S` screenshot.
-- A plain message instead of a blank screen when WebGL is not available.
+- URL option `?t=15` starts 15 seconds before midnight, to preview the finale any day (up to 366 days).
+- Keyboard shortcuts: `T` jump to 15 seconds before midnight, `Space` pause, `S` screenshot. Shortcuts with Cmd, Ctrl or Alt are left to the browser.
+- On a portrait screen such as a phone, the days countdown is drawn on two rows so the digits stay big.
+- A plain message instead of a blank screen when WebGL 2 is not available or three.js cannot be loaded.
 
 ## Usage
 
